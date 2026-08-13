@@ -1,0 +1,21 @@
+MATCH (p)
+WHERE p:Procedure OR p:Function
+OPTIONAL MATCH (p)-[:ASSESSED_AS]->(own:MigrationAssessment)
+CALL (p) {
+  // every routine reachable through the call subtree (excluding self)
+  MATCH (p)-[:CALLS*1..]->(r)
+  WHERE r:Procedure OR r:Function
+  RETURN collect(DISTINCT r) AS subtree
+}
+RETURN
+  coalesce(p.qualified, p.name)                                    AS routine,
+  labels(p)[0]                                                     AS type,
+  p.entry_point                                                    AS entry_point,
+  own.decision                                                     AS own_verdict,
+  COUNT { (p)-[:CALLS]->(x) }                                      AS calls_direct,
+  size(subtree)                                                    AS subtree_routines,
+  size([r IN subtree WHERE EXISTS { (r)-[:ASSESSED_AS]->(:MigrationAssessment {decision:'KEEP_IN_ORACLE'}) }])       AS keep_in_oracle,
+  size([r IN subtree WHERE EXISTS { (r)-[:ASSESSED_AS]->(:MigrationAssessment {decision:'CONVERT_TO_PYSPARK'}) }])   AS convert_to_pyspark,
+  size([r IN subtree WHERE EXISTS { (r)-[:ASSESSED_AS]->(:MigrationAssessment {decision:'REWRITE_FOR_PYSPARK'}) }])  AS rewrite_for_pyspark,
+  size([r IN subtree WHERE EXISTS { (r)-[:ASSESSED_AS]->(:MigrationAssessment {decision:'ORCHESTRATION'}) }])        AS orchestration
+ORDER BY subtree_routines DESC, routine;
